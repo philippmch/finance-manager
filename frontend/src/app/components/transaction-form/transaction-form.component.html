@@ -1,9 +1,9 @@
-<div class="form-container">
+<div class="form-container surface-panel surface-panel--loose">
   <h1>{{ isEditMode ? 'Edit' : 'Add' }} Transaction</h1>
   
-  <div *ngIf="loading" class="loading">Loading...</div>
-  
-  <div *ngIf="error" class="error-message">{{ error }}</div>
+  <div *ngIf="loading" class="loading surface-panel surface-panel--tight surface-panel--muted">Loading...</div>
+
+  <div *ngIf="error" class="error-message surface-panel surface-panel--tight">{{ error }}</div>
   
   <form [formGroup]="transactionForm" (ngSubmit)="onSubmit()" *ngIf="!loading">
     <div class="form-group">
@@ -76,8 +76,8 @@
     </div>
     
     <div class="form-actions">
-      <button type="button" class="btn-secondary" routerLink="/transactions">Cancel</button>
-      <button type="submit" class="btn-primary">{{ isEditMode ? 'Update' : 'Add' }} Transaction</button>
+      <button type="button" class="btn btn-secondary" routerLink="/transactions">Cancel</button>
+      <button type="submit" class="btn btn-primary">{{ isEditMode ? 'Update' : 'Add' }} Transaction</button>
     </div>
   </form>
 </div>
