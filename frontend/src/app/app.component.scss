@@ -2,12 +2,66 @@
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  position: relative;
 }
 
-.container {
+.app-shell {
   flex: 1;
-  padding: 20px;
-  max-width: 1200px;
-  margin: 0 auto;
   width: 100%;
+  padding: 64px 0 96px;
+  position: relative;
+}
+
+.app-shell::before,
+.app-shell::after {
+  content: '';
+  position: absolute;
+  filter: blur(0);
+  opacity: 0.35;
+  z-index: 0;
+}
+
+.app-shell::before {
+  width: 360px;
+  height: 360px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.4) 0%, rgba(37, 99, 235, 0) 70%);
+  top: -120px;
+  right: 10%;
+}
+
+.app-shell::after {
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.35) 0%, rgba(20, 184, 166, 0) 70%);
+  bottom: -160px;
+  left: 5%;
+}
+
+.app-shell > .container {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    padding: 32px 0 64px;
+  }
+
+  .app-shell::before,
+  .app-shell::after {
+    width: 220px;
+    height: 220px;
+  }
+
+  .app-shell::before {
+    top: -80px;
+    right: 0;
+  }
+
+  .app-shell::after {
+    bottom: -120px;
+    left: -10%;
+  }
 }
