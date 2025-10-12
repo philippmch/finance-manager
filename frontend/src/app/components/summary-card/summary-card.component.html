@@ -1,4 +1,10 @@
 <div class="summary-card" [ngClass]="{'positive': isPositive, 'negative': !isPositive}">
-  <h3 class="card-title">{{ title }}</h3>
+  <div class="card-header">
+    <span class="card-icon" aria-hidden="true">{{ icon }}</span>
+    <div class="card-meta">
+      <span class="card-title">{{ title }}</span>
+      <span class="card-subtitle">{{ subtitle }}</span>
+    </div>
+  </div>
   <p class="card-amount">{{ amount | currency:'EUR' }}</p>
 </div>

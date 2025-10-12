@@ -1,63 +1,95 @@
 <div class="dashboard-container">
-  <h1>Dashboard</h1>
-  
+  <section class="page-header surface-panel surface-panel--loose">
+    <div class="page-title">
+      <p class="page-eyebrow">Overview</p>
+      <h1>Dashboard</h1>
+      <p class="page-subtitle">A quick snapshot of your spending, savings, and the latest activity.</p>
+    </div>
+    <a routerLink="/add-transaction" class="btn btn-primary quick-action">+ New transaction</a>
+  </section>
+
   <div class="summary-section">
     <app-summary-card title="Balance" [amount]="balance" [isPositive]="balance >= 0"></app-summary-card>
     <app-summary-card title="Income" [amount]="totalIncome" [isPositive]="true"></app-summary-card>
     <app-summary-card title="Expenses" [amount]="totalExpenses" [isPositive]="false"></app-summary-card>
   </div>
-  
-  <div class="expenses-section">
-    <h2>Expense Summary</h2>
+
+  <section class="expenses-section surface-panel surface-panel--loose surface-panel--muted">
+    <div class="section-header">
+      <div>
+        <p class="section-eyebrow">Spending velocity</p>
+        <h2>Expense Summary</h2>
+      </div>
+      <span class="section-hint">Compare how your expenses scale over time.</span>
+    </div>
     <div class="expense-cards">
-      <div class="expense-card">
-        <h3>Daily</h3>
+      <div class="expense-card daily">
+        <div class="expense-card-header">
+          <span class="expense-chip">Daily</span>
+          <span class="expense-hint">Today</span>
+        </div>
         <p class="amount">{{ dailyExpenses | currency:'EUR' }}</p>
       </div>
-      <div class="expense-card">
-        <h3>Weekly</h3>
+      <div class="expense-card weekly">
+        <div class="expense-card-header">
+          <span class="expense-chip">Weekly</span>
+          <span class="expense-hint">This week</span>
+        </div>
         <p class="amount">{{ weeklyExpenses | currency:'EUR' }}</p>
       </div>
-      <div class="expense-card">
-        <h3>Monthly</h3>
+      <div class="expense-card monthly">
+        <div class="expense-card-header">
+          <span class="expense-chip">Monthly</span>
+          <span class="expense-hint">This month</span>
+        </div>
         <p class="amount">{{ monthlyExpenses | currency:'EUR' }}</p>
       </div>
-      <div class="expense-card">
-        <h3>Yearly</h3>
+      <div class="expense-card yearly">
+        <div class="expense-card-header">
+          <span class="expense-chip">Yearly</span>
+          <span class="expense-hint">Year to date</span>
+        </div>
         <p class="amount">{{ yearlyExpenses | currency:'EUR' }}</p>
       </div>
     </div>
-  </div>
-  
-  <div class="recent-transactions">
+  </section>
+
+  <section class="recent-transactions surface-panel surface-panel--loose">
     <div class="header-row">
-      <h2>Recent Transactions</h2>
-      <a routerLink="/transactions" class="view-all">View All</a>
+      <div>
+        <p class="section-eyebrow">Latest activity</p>
+        <h2>Recent Transactions</h2>
+      </div>
+      <a routerLink="/transactions" class="view-all">View all</a>
     </div>
-    
-    <div *ngIf="isLoading" class="loading">Loading transactions...</div>
-    
-    <div *ngIf="error" class="error-message">{{ error }}</div>
-    
-    <div *ngIf="!isLoading && !error && recentTransactions.length === 0" class="empty-state">
-      No transactions found. <a routerLink="/add-transaction">Add your first transaction</a>
+
+    <div *ngIf="isLoading" class="loading surface-panel surface-panel--tight surface-panel--muted">Loading transactions...</div>
+
+    <div *ngIf="error" class="error-message surface-panel surface-panel--tight">{{ error }}</div>
+
+    <div *ngIf="!isLoading && !error && recentTransactions.length === 0" class="empty-state surface-panel surface-panel--tight">
+      <h3>You're all caught up</h3>
+      <p>No transactions found.</p>
+      <a routerLink="/add-transaction">Add your first transaction</a>
     </div>
-    
+
     <div *ngIf="recentTransactions.length > 0" class="transaction-list">
       <div *ngFor="let transaction of recentTransactions" class="transaction-item">
         <div class="transaction-info">
           <div class="transaction-title">{{ transaction.description }}</div>
-          <div class="transaction-category">{{ transaction.category }}</div>
-          <div class="transaction-date">{{ transaction.date | date:'medium' }}</div>
+          <div class="transaction-meta">
+            <span class="transaction-category">{{ transaction.category }}</span>
+            <span class="transaction-date">{{ transaction.date | date:'medium' }}</span>
+          </div>
         </div>
         <div class="transaction-amount" [ngClass]="{'income': transaction.type === 'INCOME', 'expense': transaction.type === 'EXPENSE'}">
           {{ transaction.type === 'INCOME' ? '+' : '-' }} {{ transaction.amount | currency:'EUR' }}
         </div>
       </div>
     </div>
-    
+
     <div class="add-transaction-button">
       <a routerLink="/add-transaction" class="add-button">+ Add Transaction</a>
     </div>
-  </div>
+  </section>
 </div>
