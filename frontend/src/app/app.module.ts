@@ -11,6 +11,7 @@ import { TransactionFormComponent } from './components/transaction-form/transact
 import { DashboardComponent } from './components/dashboard/dashboard.component';
 import { NavbarComponent } from './components/navbar/navbar.component';
 import { SummaryCardComponent } from './components/summary-card/summary-card.component';
+import { LocalDateTimePipe } from './pipes/local-date-time.pipe';
 
 @NgModule({
   declarations: [
@@ -19,7 +20,8 @@ import { SummaryCardComponent } from './components/summary-card/summary-card.com
     TransactionFormComponent,
     DashboardComponent,
     NavbarComponent,
-    SummaryCardComponent
+    SummaryCardComponent,
+    LocalDateTimePipe
   ],
   imports: [
     BrowserModule,

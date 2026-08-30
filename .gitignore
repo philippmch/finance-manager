@@ -57,6 +57,11 @@ Thumbs.db
 *.db
 *.mv.db
 *.trace.db
+/backend/finance_manager*
+
+# Local launcher state, logs, and private backups
+/.local/
+/backups/
 
 # Logs
 logs

@@ -25,7 +25,8 @@
   margin-bottom: 20px;
 }
 
-.form-group label {
+.form-group label,
+.form-label {
   display: block;
   margin-bottom: 12px;
   font-weight: 600;
@@ -75,6 +76,10 @@
 }
 
 .transaction-type-toggle .toggle-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   padding: 12px;
   cursor: pointer;
@@ -83,6 +88,18 @@
   font-size: 15px;
   color: var(--color-text-muted);
   transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.transaction-type-toggle .toggle-option input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.transaction-type-toggle .toggle-option:focus-within {
+  outline: 3px solid rgba(37, 99, 235, 0.3);
+  outline-offset: 2px;
 }
 
 .transaction-type-toggle .toggle-option.active {

@@ -23,6 +23,8 @@ public class TransactionService {
 
     // Create a new transaction
     public Transaction createTransaction(Transaction transaction) {
+        // Never allow a client-provided identifier to turn POST into an update.
+        transaction.setId(null);
         return transactionRepository.save(transaction);
     }
 

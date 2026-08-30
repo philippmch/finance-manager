@@ -1,20 +1,20 @@
 <div class="form-container surface-panel surface-panel--loose">
   <h1>{{ isEditMode ? 'Edit' : 'Add' }} Transaction</h1>
   
-  <div *ngIf="loading" class="loading surface-panel surface-panel--tight surface-panel--muted">Loading...</div>
+  <div *ngIf="loading" class="loading surface-panel surface-panel--tight surface-panel--muted" role="status" aria-live="polite">Loading...</div>
 
-  <div *ngIf="error" class="error-message surface-panel surface-panel--tight">{{ error }}</div>
+  <div *ngIf="error" class="error-message surface-panel surface-panel--tight" role="alert">{{ error }}</div>
   
   <form [formGroup]="transactionForm" (ngSubmit)="onSubmit()" *ngIf="!loading">
     <div class="form-group">
-      <label for="type">Transaction Type</label>
-      <div class="transaction-type-toggle">
-        <div class="toggle-option" 
-             *ngFor="let type of transactionTypes"
-             [class.active]="transactionForm.get('type')?.value === type"
-             (click)="transactionForm.get('type')?.setValue(type)">
-          {{ type }}
-        </div>
+      <span id="transaction-type-label" class="form-label">Transaction Type</span>
+      <div class="transaction-type-toggle" role="radiogroup" aria-labelledby="transaction-type-label">
+        <label class="toggle-option"
+               *ngFor="let type of transactionTypes"
+               [class.active]="transactionForm.get('type')?.value === type">
+          <input type="radio" formControlName="type" [value]="type">
+          <span>{{ type }}</span>
+        </label>
       </div>
     </div>
     
@@ -25,8 +25,11 @@
         id="description" 
         formControlName="description"
         [class.invalid]="isInvalid('description')"
+        [attr.aria-invalid]="isInvalid('description')"
+        [attr.aria-describedby]="isInvalid('description') ? 'description-error' : null"
+        maxlength="200"
         placeholder="What was this transaction for?">
-      <div class="error-text" *ngIf="isInvalid('description')">
+      <div id="description-error" class="error-text" role="alert" *ngIf="isInvalid('description')">
         {{ getErrorMessage('description') }}
       </div>
     </div>
@@ -40,11 +43,14 @@
           id="amount" 
           formControlName="amount"
           [class.invalid]="isInvalid('amount')"
+          [attr.aria-invalid]="isInvalid('amount')"
+          [attr.aria-describedby]="isInvalid('amount') ? 'amount-error' : null"
           step="0.01"
           min="0.01"
+          max="999999999999.99"
           placeholder="0.00">
       </div>
-      <div class="error-text" *ngIf="isInvalid('amount')">
+      <div id="amount-error" class="error-text" role="alert" *ngIf="isInvalid('amount')">
         {{ getErrorMessage('amount') }}
       </div>
     </div>
@@ -55,8 +61,11 @@
         type="datetime-local" 
         id="date" 
         formControlName="date"
-        [class.invalid]="isInvalid('date')">
-      <div class="error-text" *ngIf="isInvalid('date')">
+        step="1"
+        [class.invalid]="isInvalid('date')"
+        [attr.aria-invalid]="isInvalid('date')"
+        [attr.aria-describedby]="isInvalid('date') ? 'date-error' : null">
+      <div id="date-error" class="error-text" role="alert" *ngIf="isInvalid('date')">
         {{ getErrorMessage('date') }}
       </div>
     </div>
@@ -66,11 +75,13 @@
       <select 
         id="category" 
         formControlName="category"
-        [class.invalid]="isInvalid('category')">
+        [class.invalid]="isInvalid('category')"
+        [attr.aria-invalid]="isInvalid('category')"
+        [attr.aria-describedby]="isInvalid('category') ? 'category-error' : null">
         <option value="" disabled>Select a category</option>
         <option *ngFor="let category of categories" [value]="category">{{ category }}</option>
       </select>
-      <div class="error-text" *ngIf="isInvalid('category')">
+      <div id="category-error" class="error-text" role="alert" *ngIf="isInvalid('category')">
         {{ getErrorMessage('category') }}
       </div>
     </div>

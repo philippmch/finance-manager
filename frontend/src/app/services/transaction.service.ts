@@ -1,13 +1,14 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { Transaction, TransactionType } from '../models/transaction.model';
+import { toLocalDateTime } from '../utils/date-time.util';
 
 @Injectable({
   providedIn: 'root'
 })
 export class TransactionService {
-  private apiUrl = 'http://localhost:8080/api/transactions';
+  private readonly apiUrl = '/api/transactions';
 
   constructor(private http: HttpClient) { }
 
@@ -43,17 +44,22 @@ export class TransactionService {
 
   // Get transactions by category
   getTransactionsByCategory(category: string): Observable<Transaction[]> {
-    return this.http.get<Transaction[]>(`${this.apiUrl}/category/${category}`);
+    return this.http.get<Transaction[]>(`${this.apiUrl}/category/${encodeURIComponent(category)}`);
   }
 
   // Get transactions between two dates
-  getTransactionsBetweenDates(startDate: string, endDate: string): Observable<Transaction[]> {
-    return this.http.get<Transaction[]>(`${this.apiUrl}/date-range?startDate=${startDate}&endDate=${endDate}`);
+  getTransactionsBetweenDates(startDate: string | Date, endDate: string | Date): Observable<Transaction[]> {
+    const params = new HttpParams()
+      .set('startDate', toLocalDateTime(startDate))
+      .set('endDate', toLocalDateTime(endDate));
+
+    return this.http.get<Transaction[]>(`${this.apiUrl}/date-range`, { params });
   }
 
   // Get transactions by description (partial match)
   getTransactionsByDescription(description: string): Observable<Transaction[]> {
-    return this.http.get<Transaction[]>(`${this.apiUrl}/search?description=${description}`);
+    const params = new HttpParams().set('description', description);
+    return this.http.get<Transaction[]>(`${this.apiUrl}/search`, { params });
   }
 
   // Get financial summary (income, expenses, balance)

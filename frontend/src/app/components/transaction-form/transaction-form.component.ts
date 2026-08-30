@@ -1,11 +1,29 @@
 import { Component, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, FormGroup, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TransactionService } from '../../services/transaction.service';
 import { Transaction, TransactionType } from '../../models/transaction.model';
+import { formatLocalDateTimeForInput, toLocalDateTime } from '../../utils/date-time.util';
+
+const trimmedRequired: ValidatorFn = (control: AbstractControl): ValidationErrors | null => {
+  return typeof control.value === 'string' && control.value.trim().length > 0
+    ? null
+    : { trimmedRequired: true };
+};
+
+const twoDecimalPlaces: ValidatorFn = (control: AbstractControl): ValidationErrors | null => {
+  if (control.value === null || control.value === '') {
+    return null;
+  }
+
+  return /^\d{1,12}(?:\.\d{1,2})?$/.test(String(control.value))
+    ? null
+    : { twoDecimalPlaces: true };
+};
 
 @Component({
   selector: 'app-transaction-form',
+  standalone: false,
   templateUrl: './transaction-form.component.html',
   styleUrls: ['./transaction-form.component.scss']
 })
@@ -41,8 +59,13 @@ export class TransactionFormComponent implements OnInit {
     private router: Router
   ) {
     this.transactionForm = this.fb.group({
-      description: ['', [Validators.required, Validators.maxLength(100)]],
-      amount: ['', [Validators.required, Validators.min(0.01)]],
+      description: ['', [Validators.required, trimmedRequired, Validators.maxLength(200)]],
+      amount: ['', [
+        Validators.required,
+        Validators.min(0.01),
+        Validators.max(999999999999.99),
+        twoDecimalPlaces
+      ]],
       date: ['', Validators.required],
       category: ['', Validators.required],
       type: [TransactionType.EXPENSE, Validators.required]
@@ -58,8 +81,7 @@ export class TransactionFormComponent implements OnInit {
         this.loadTransaction(this.transactionId);
       } else {
         // Set default date to today for new transactions
-        const today = new Date();
-        const formattedDate = today.toISOString().substring(0, 16); // Format: YYYY-MM-DDTHH:MM
+        const formattedDate = formatLocalDateTimeForInput(new Date());
         this.transactionForm.patchValue({ date: formattedDate });
       }
     });
@@ -70,7 +92,7 @@ export class TransactionFormComponent implements OnInit {
     this.transactionService.getTransactionById(id).subscribe({
       next: (transaction) => {
         // Format the date to be compatible with the datetime-local input
-        const formattedDate = new Date(transaction.date).toISOString().substring(0, 16);
+        const formattedDate = formatLocalDateTimeForInput(transaction.date);
         
         this.transactionForm.patchValue({
           description: transaction.description,
@@ -103,10 +125,23 @@ export class TransactionFormComponent implements OnInit {
     this.loading = true;
     
     // Create transaction object from form values
+    const formValue = this.transactionForm.value;
+    let localDate: string;
+    try {
+      localDate = toLocalDateTime(formValue.date);
+    } catch {
+      this.error = 'Enter a valid date and time';
+      this.loading = false;
+      return;
+    }
+
     const transactionData: Transaction = {
-      ...this.transactionForm.value,
-      // Ensure date is in ISO format
-      date: new Date(this.transactionForm.value.date).toISOString()
+      description: String(formValue.description).trim(),
+      amount: Number(formValue.amount),
+      // LocalDateTime has no timezone. Keep the entered wall-clock time intact.
+      date: localDate,
+      category: formValue.category,
+      type: formValue.type
     };
 
     // If in edit mode, update existing transaction, otherwise create new one
@@ -153,9 +188,21 @@ export class TransactionFormComponent implements OnInit {
     if (control.errors?.['required']) {
       return 'This field is required';
     }
+
+    if (control.errors?.['trimmedRequired']) {
+      return 'Enter a description';
+    }
     
     if (control.errors?.['min']) {
       return 'Value must be greater than 0';
+    }
+
+    if (control.errors?.['max']) {
+      return 'Value is too large';
+    }
+
+    if (control.errors?.['twoDecimalPlaces']) {
+      return 'Use no more than 2 decimal places';
     }
     
     if (control.errors?.['maxlength']) {

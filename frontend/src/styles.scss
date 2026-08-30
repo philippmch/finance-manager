@@ -221,6 +221,12 @@ a:hover {
   padding: 10px;
 }
 
+.menu-toggle:focus-visible {
+  outline: 3px solid rgba(96, 165, 250, 0.9);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
 .menu-toggle span {
   display: block;
   width: 28px;

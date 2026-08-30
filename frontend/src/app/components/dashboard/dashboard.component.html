@@ -8,7 +8,9 @@
     <a routerLink="/add-transaction" class="btn btn-primary quick-action">+ New transaction</a>
   </section>
 
-  <div class="summary-section">
+  <div *ngIf="summaryLoading" class="loading surface-panel surface-panel--tight surface-panel--muted" role="status" aria-live="polite">Loading financial summary...</div>
+  <div *ngIf="summaryError" class="error-message surface-panel surface-panel--tight" role="alert">{{ summaryError }}</div>
+  <div *ngIf="!summaryLoading && !summaryError" class="summary-section">
     <app-summary-card title="Balance" [amount]="balance" [isPositive]="balance >= 0"></app-summary-card>
     <app-summary-card title="Income" [amount]="totalIncome" [isPositive]="true"></app-summary-card>
     <app-summary-card title="Expenses" [amount]="totalExpenses" [isPositive]="false"></app-summary-card>
@@ -22,34 +24,36 @@
       </div>
       <span class="section-hint">Compare how your expenses scale over time.</span>
     </div>
-    <div class="expense-cards">
+    <div *ngIf="periodLoading" class="loading" role="status" aria-live="polite">Loading expense totals...</div>
+    <div *ngIf="periodError" class="error-message" role="alert">{{ periodError }}</div>
+    <div *ngIf="!periodLoading" class="expense-cards">
       <div class="expense-card daily">
         <div class="expense-card-header">
           <span class="expense-chip">Daily</span>
           <span class="expense-hint">Today</span>
         </div>
-        <p class="amount">{{ dailyExpenses | currency:'EUR' }}</p>
+        <p class="amount">{{ dailyExpenses === null ? 'Unavailable' : (dailyExpenses | currency:'EUR') }}</p>
       </div>
       <div class="expense-card weekly">
         <div class="expense-card-header">
           <span class="expense-chip">Weekly</span>
           <span class="expense-hint">This week</span>
         </div>
-        <p class="amount">{{ weeklyExpenses | currency:'EUR' }}</p>
+        <p class="amount">{{ weeklyExpenses === null ? 'Unavailable' : (weeklyExpenses | currency:'EUR') }}</p>
       </div>
       <div class="expense-card monthly">
         <div class="expense-card-header">
           <span class="expense-chip">Monthly</span>
           <span class="expense-hint">This month</span>
         </div>
-        <p class="amount">{{ monthlyExpenses | currency:'EUR' }}</p>
+        <p class="amount">{{ monthlyExpenses === null ? 'Unavailable' : (monthlyExpenses | currency:'EUR') }}</p>
       </div>
       <div class="expense-card yearly">
         <div class="expense-card-header">
           <span class="expense-chip">Yearly</span>
           <span class="expense-hint">Year to date</span>
         </div>
-        <p class="amount">{{ yearlyExpenses | currency:'EUR' }}</p>
+        <p class="amount">{{ yearlyExpenses === null ? 'Unavailable' : (yearlyExpenses | currency:'EUR') }}</p>
       </div>
     </div>
   </section>
@@ -65,9 +69,9 @@
 
     <div *ngIf="isLoading" class="loading surface-panel surface-panel--tight surface-panel--muted">Loading transactions...</div>
 
-    <div *ngIf="error" class="error-message surface-panel surface-panel--tight">{{ error }}</div>
+    <div *ngIf="recentError" class="error-message surface-panel surface-panel--tight" role="alert">{{ recentError }}</div>
 
-    <div *ngIf="!isLoading && !error && recentTransactions.length === 0" class="empty-state surface-panel surface-panel--tight">
+    <div *ngIf="!isLoading && !recentError && recentTransactions.length === 0" class="empty-state surface-panel surface-panel--tight">
       <h3>You're all caught up</h3>
       <p>No transactions found.</p>
       <a routerLink="/add-transaction">Add your first transaction</a>
@@ -79,7 +83,7 @@
           <div class="transaction-title">{{ transaction.description }}</div>
           <div class="transaction-meta">
             <span class="transaction-category">{{ transaction.category }}</span>
-            <span class="transaction-date">{{ transaction.date | date:'medium' }}</span>
+            <span class="transaction-date">{{ transaction.date | localDateTime }}</span>
           </div>
         </div>
         <div class="transaction-amount" [ngClass]="{'income': transaction.type === 'INCOME', 'expense': transaction.type === 'EXPENSE'}">

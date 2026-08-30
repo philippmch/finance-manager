@@ -1,9 +1,11 @@
 import { Component, OnInit } from '@angular/core';
 import { TransactionService } from '../../services/transaction.service';
 import { Transaction, TransactionType } from '../../models/transaction.model';
+import { localDateTimeToDate } from '../../utils/date-time.util';
 
 @Component({
   selector: 'app-transaction-list',
+  standalone: false,
   templateUrl: './transaction-list.component.html',
   styleUrls: ['./transaction-list.component.scss']
 })
@@ -32,6 +34,7 @@ export class TransactionListComponent implements OnInit {
     this.transactionService.getAllTransactions().subscribe({
       next: (transactions) => {
         this.transactions = transactions;
+        this.error = null;
         this.applyFilters();
         this.isLoading = false;
       },
@@ -54,9 +57,11 @@ export class TransactionListComponent implements OnInit {
     // Apply search filter
     if (this.searchTerm.trim()) {
       const term = this.searchTerm.toLowerCase().trim();
+      const normalizedAmountTerm = term.replace(',', '.');
       result = result.filter(t => 
-        t.description.toLowerCase().includes(term) || 
-        t.category.toLowerCase().includes(term)
+        (t.description ?? '').toLowerCase().includes(term) ||
+        (t.category ?? '').toLowerCase().includes(term) ||
+        this.amountMatchesSearch(t.amount, normalizedAmountTerm)
       );
     }
     
@@ -65,7 +70,7 @@ export class TransactionListComponent implements OnInit {
       let comparison = 0;
       
       if (this.sortField === 'date') {
-        comparison = new Date(a.date).getTime() - new Date(b.date).getTime();
+        comparison = this.localDateTimeMilliseconds(a.date) - this.localDateTimeMilliseconds(b.date);
       } else if (this.sortField === 'amount') {
         comparison = a.amount - b.amount;
       } else if (this.sortField === 'description') {
@@ -101,8 +106,24 @@ export class TransactionListComponent implements OnInit {
     return '';
   }
 
+  getAriaSort(field: string): 'ascending' | 'descending' | 'none' {
+    if (this.sortField !== field) {
+      return 'none';
+    }
+
+    return this.sortDirection === 'asc' ? 'ascending' : 'descending';
+  }
+
+  getSortLabel(field: 'date' | 'amount' | 'description', label: string): string {
+    const direction = this.sortField === field
+      ? `currently ${this.sortDirection === 'asc' ? 'ascending' : 'descending'}`
+      : 'not currently sorted';
+    const nextDirection = this.sortField === field && this.sortDirection === 'asc' ? 'descending' : 'ascending';
+    return `Sort by ${label}, ${direction}; activate for ${nextDirection} order`;
+  }
+
   deleteTransaction(id: number | undefined): void {
-    if (!id) {
+    if (id === undefined || id === null) {
       this.error = 'Cannot delete transaction: Invalid ID';
       return;
     }
@@ -119,5 +140,24 @@ export class TransactionListComponent implements OnInit {
         }
       });
     }
+  }
+
+  private amountMatchesSearch(amount: number, term: string): boolean {
+    if (!Number.isFinite(Number(amount))) {
+      return false;
+    }
+
+    const numericAmount = Number(amount);
+    const searchableValues = [
+      numericAmount.toString(),
+      numericAmount.toFixed(2),
+      numericAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    ].map(value => value.toLowerCase().replace(',', '.'));
+
+    return searchableValues.some(value => value.includes(term));
+  }
+
+  private localDateTimeMilliseconds(value: string): number {
+    return localDateTimeToDate(value)?.getTime() ?? 0;
   }
 }

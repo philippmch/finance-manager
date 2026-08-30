@@ -3,6 +3,7 @@ package com.example.finance.controller;
 import com.example.finance.model.Transaction;
 import com.example.finance.model.Transaction.TransactionType;
 import com.example.finance.service.TransactionService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -17,7 +18,6 @@ import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/transactions")
-@CrossOrigin(origins = "*") // Allow requests from any origin for development
 public class TransactionController {
 
     private final TransactionService transactionService;
@@ -29,7 +29,7 @@ public class TransactionController {
 
     // Create a new transaction
     @PostMapping
-    public ResponseEntity<Transaction> createTransaction(@RequestBody Transaction transaction) {
+    public ResponseEntity<Transaction> createTransaction(@Valid @RequestBody Transaction transaction) {
         Transaction savedTransaction = transactionService.createTransaction(transaction);
         return new ResponseEntity<>(savedTransaction, HttpStatus.CREATED);
     }
@@ -51,7 +51,8 @@ public class TransactionController {
 
     // Update an existing transaction
     @PutMapping("/{id}")
-    public ResponseEntity<Transaction> updateTransaction(@PathVariable Long id, @RequestBody Transaction transaction) {
+    public ResponseEntity<Transaction> updateTransaction(@PathVariable Long id,
+                                                          @Valid @RequestBody Transaction transaction) {
         Optional<Transaction> existingTransaction = transactionService.getTransactionById(id);
         if (existingTransaction.isPresent()) {
             transaction.setId(id);

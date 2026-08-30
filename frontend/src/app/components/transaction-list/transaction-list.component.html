@@ -15,11 +15,13 @@
         <span class="icon" aria-hidden="true">🔍</span>
         <input
           id="transaction-search"
-          type="text"
+          type="search"
           [(ngModel)]="searchTerm"
           (input)="onFilterChange()"
-          placeholder="Search transactions by name, category or amount">
+          aria-describedby="transaction-search-hint"
+          placeholder="Search by description, category or amount">
       </div>
+      <span id="transaction-search-hint" class="visually-hidden">Search matches descriptions, categories, and formatted amounts.</span>
     </div>
 
     <div class="filter-options">
@@ -34,9 +36,9 @@
     </div>
   </div>
 
-  <div *ngIf="isLoading" class="loading surface-panel surface-panel--tight surface-panel--muted">Loading transactions...</div>
+  <div *ngIf="isLoading" class="loading surface-panel surface-panel--tight surface-panel--muted" role="status" aria-live="polite">Loading transactions...</div>
 
-  <div *ngIf="error" class="error-message surface-panel surface-panel--tight">{{ error }}</div>
+  <div *ngIf="error" class="error-message surface-panel surface-panel--tight" role="alert">{{ error }}</div>
 
   <div *ngIf="!isLoading && !error && filteredTransactions.length === 0" class="empty-state surface-panel surface-panel--tight">
     <h3>No transactions to show</h3>
@@ -46,25 +48,32 @@
 
   <div *ngIf="filteredTransactions.length > 0" class="transaction-table-container surface-panel surface-panel--tight">
     <table class="transaction-table">
+      <caption class="visually-hidden">Transaction history</caption>
       <thead>
         <tr>
-          <th (click)="onSortChange('date')" class="sortable">
-            Date {{ getSortIndicator('date') }}
+          <th scope="col" [attr.aria-sort]="getAriaSort('date')" class="sortable">
+            <button type="button" class="sort-button" (click)="onSortChange('date')" [attr.aria-label]="getSortLabel('date', 'date')">
+              Date <span aria-hidden="true">{{ getSortIndicator('date') }}</span>
+            </button>
           </th>
-          <th (click)="onSortChange('description')" class="sortable">
-            Description {{ getSortIndicator('description') }}
+          <th scope="col" [attr.aria-sort]="getAriaSort('description')" class="sortable">
+            <button type="button" class="sort-button" (click)="onSortChange('description')" [attr.aria-label]="getSortLabel('description', 'description')">
+              Description <span aria-hidden="true">{{ getSortIndicator('description') }}</span>
+            </button>
           </th>
-          <th>Category</th>
-          <th>Type</th>
-          <th (click)="onSortChange('amount')" class="sortable text-right">
-            Amount {{ getSortIndicator('amount') }}
+          <th scope="col">Category</th>
+          <th scope="col">Type</th>
+          <th scope="col" [attr.aria-sort]="getAriaSort('amount')" class="sortable text-right">
+            <button type="button" class="sort-button" (click)="onSortChange('amount')" [attr.aria-label]="getSortLabel('amount', 'amount')">
+              Amount <span aria-hidden="true">{{ getSortIndicator('amount') }}</span>
+            </button>
           </th>
-          <th class="actions-column">Actions</th>
+          <th scope="col" class="actions-column">Actions</th>
         </tr>
       </thead>
       <tbody>
         <tr *ngFor="let transaction of filteredTransactions">
-          <td>{{ transaction.date | date:'medium' }}</td>
+          <td>{{ transaction.date | localDateTime }}</td>
           <td>{{ transaction.description }}</td>
           <td>
             <span class="category-chip">{{ transaction.category }}</span>
@@ -79,8 +88,8 @@
           </td>
           <td class="actions-column">
             <div class="action-buttons">
-              <a [routerLink]="['/edit-transaction', transaction.id]" class="edit-button">Edit</a>
-              <button (click)="deleteTransaction(transaction.id)" class="delete-button">Delete</button>
+              <a [routerLink]="['/edit-transaction', transaction.id]" class="edit-button" [attr.aria-label]="'Edit ' + transaction.description">Edit</a>
+              <button type="button" (click)="deleteTransaction(transaction.id)" class="delete-button" [attr.aria-label]="'Delete ' + transaction.description">Delete</button>
             </div>
           </td>
         </tr>
