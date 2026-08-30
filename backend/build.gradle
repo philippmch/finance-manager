@@ -30,7 +30,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-jackson'
 	// Flyway 12.4.0 verifies H2 through 2.3.232. Keep schema upgrades on
 	// that tested pair instead of Boot's newer, not-yet-verified H2 line.
-	implementation 'com.h2database:h2:2.3.232'
+	implementation 'com.h2database:h2:2.4.240'
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	implementation 'org.apache.commons:commons-csv:1.14.1'
 	compileOnly 'org.projectlombok:lombok'
