@@ -1,31 +1,20 @@
-<nav class="navbar" aria-label="Primary navigation">
-  <div class="navbar-container">
-    <button
-      type="button"
-      class="menu-toggle"
-      (click)="toggleMenu()"
-      (keydown.escape)="closeMenu()"
-      [class.active]="isMenuOpen"
-      [attr.aria-expanded]="isMenuOpen"
-      aria-controls="main-navigation"
-      aria-label="Toggle navigation menu">
-      <span aria-hidden="true"></span>
-      <span aria-hidden="true"></span>
-      <span aria-hidden="true"></span>
-    </button>
-    
-    <div id="main-navigation" class="navbar-menu" [class.active]="isMenuOpen" (keydown.escape)="closeMenu()">
-      <ul class="navbar-nav">
-        <li class="nav-item">
-          <a routerLink="/dashboard" routerLinkActive="active" class="nav-link" (click)="closeMenu()">Dashboard</a>
-        </li>
-        <li class="nav-item">
-          <a routerLink="/transactions" routerLinkActive="active" class="nav-link" (click)="closeMenu()">Transactions</a>
-        </li>
-        <li class="nav-item">
-          <a routerLink="/add-transaction" routerLinkActive="active" class="nav-link" (click)="closeMenu()">Add Transaction</a>
-        </li>
-      </ul>
-    </div>
+<nav class="app-nav" aria-label="Primary navigation">
+  <a class="brand" routerLink="/dashboard" aria-label="Ledger home">
+    <span class="brand-mark" aria-hidden="true">L</span>
+    <span class="brand-copy"><strong>Ledger</strong><small>personal finance</small></span>
+  </a>
+  <button type="button" class="menu-toggle" (click)="toggleMenu()" (keydown.escape)="closeMenu()" [attr.aria-expanded]="isMenuOpen" aria-controls="main-navigation" aria-label="Toggle navigation menu">
+    <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+  </button>
+  <div id="main-navigation" class="nav-body" [class.nav-body--open]="isMenuOpen" (keydown.escape)="closeMenu()">
+    <div class="nav-context"><span class="context-dot" aria-hidden="true"></span><span>{{ currentSection }}</span></div>
+    <ul class="navbar-nav">
+      <li *ngFor="let item of navItems">
+        <a [routerLink]="item.route" routerLinkActive="active" [routerLinkActiveOptions]="{exact: item.route === '/dashboard'}" class="nav-link" (click)="closeMenu()">
+          <span class="nav-mark" aria-hidden="true">{{ item.short }}</span><span>{{ item.label }}</span>
+        </a>
+      </li>
+    </ul>
+    <a routerLink="/add-transaction" class="nav-add" (click)="closeMenu()"><span aria-hidden="true">+</span> Add transaction</a>
   </div>
 </nav>

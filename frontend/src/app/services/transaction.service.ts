@@ -3,6 +3,12 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { Transaction, TransactionType } from '../models/transaction.model';
 import { toLocalDateTime } from '../utils/date-time.util';
+import {
+  PagedResult,
+  TransactionQuery,
+  TransactionRecord,
+  TransferRequest
+} from '../models/finance.model';
 
 @Injectable({
   providedIn: 'root'
@@ -20,6 +26,10 @@ export class TransactionService {
   // Get transaction by ID
   getTransactionById(id: number): Observable<Transaction> {
     return this.http.get<Transaction>(`${this.apiUrl}/${id}`);
+  }
+
+  getRecordById(id: number): Observable<TransactionRecord> {
+    return this.http.get<TransactionRecord>(`${this.apiUrl}/${id}`);
   }
 
   // Create a new transaction
@@ -65,5 +75,44 @@ export class TransactionService {
   // Get financial summary (income, expenses, balance)
   getFinancialSummary(): Observable<{totalIncome: number, totalExpenses: number, balance: number}> {
     return this.http.get<{totalIncome: number, totalExpenses: number, balance: number}>(`${this.apiUrl}/summary`);
+  }
+
+  /** Server-side query used by the full transactions workspace. */
+  query(query: TransactionQuery = {}): Observable<PagedResult<TransactionRecord>> {
+    let params = new HttpParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        params = params.set(key, String(value));
+      }
+    });
+    return this.http.get<PagedResult<TransactionRecord>>(`${this.apiUrl}/query`, { params });
+  }
+
+  createRecord(transaction: TransactionRecord): Observable<TransactionRecord> {
+    return this.http.post<TransactionRecord>(this.apiUrl, transaction);
+  }
+
+  updateRecord(transaction: TransactionRecord): Observable<TransactionRecord> {
+    return this.http.put<TransactionRecord>(`${this.apiUrl}/${transaction.id}`, transaction);
+  }
+
+  deleteRecord(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/${id}`);
+  }
+
+  restore(id: number): Observable<TransactionRecord> {
+    return this.http.post<TransactionRecord>(`${this.apiUrl}/${id}/restore`, {});
+  }
+
+  transfer(request: TransferRequest): Observable<TransactionRecord[]> {
+    return this.http.post<TransactionRecord[]>('/api/transfers', request);
+  }
+
+  deleteTransfer(groupId: string | number): Observable<void> {
+    return this.http.delete<void>(`/api/transfers/${encodeURIComponent(String(groupId))}`);
+  }
+
+  restoreTransfer(groupId: string | number): Observable<TransactionRecord[]> {
+    return this.http.post<TransactionRecord[]>(`/api/transfers/${encodeURIComponent(String(groupId))}/restore`, {});
   }
 }

@@ -3,43 +3,39 @@ package com.example.finance.repository;
 import com.example.finance.model.Transaction;
 import com.example.finance.model.Transaction.TransactionType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
-public interface TransactionRepository extends JpaRepository<Transaction, Long> {
-    
-    // Find transactions by type (INCOME or EXPENSE)
-    List<Transaction> findByType(TransactionType type);
-    
-    // Find transactions by category
-    List<Transaction> findByCategory(String category);
-    
-    // Find transactions between two dates
-    List<Transaction> findByDateBetween(LocalDateTime startDate, LocalDateTime endDate);
-    
-    // Find transactions by amount greater than
-    List<Transaction> findByAmountGreaterThan(BigDecimal amount);
-    
-    // Find transactions by amount less than
-    List<Transaction> findByAmountLessThan(BigDecimal amount);
-    
-    // Find transactions containing description (case insensitive)
-    List<Transaction> findByDescriptionContainingIgnoreCase(String description);
-    
-    // Custom query to calculate total income
-    @Query("SELECT SUM(t.amount) FROM Transaction t WHERE t.type = com.example.finance.model.Transaction.TransactionType.INCOME")
+public interface TransactionRepository extends JpaRepository<Transaction, Long>, JpaSpecificationExecutor<Transaction> {
+    List<Transaction> findByTypeAndDeletedFalse(TransactionType type);
+    List<Transaction> findByCategoryAndDeletedFalse(String category);
+    List<Transaction> findByDateBetweenAndDeletedFalse(LocalDateTime startDate, LocalDateTime endDate);
+    List<Transaction> findByAmountGreaterThanAndDeletedFalse(BigDecimal amount);
+    List<Transaction> findByAmountLessThanAndDeletedFalse(BigDecimal amount);
+    List<Transaction> findByDescriptionContainingIgnoreCaseAndDeletedFalse(String description);
+    List<Transaction> findByDeletedFalse();
+    List<Transaction> findByDeletedFalseOrderByDateDescIdDesc();
+    List<Transaction> findByDeletedTrue();
+    List<Transaction> findByTransferGroupId(String groupId);
+    boolean existsByRecurrenceIdAndRecurrenceDateAndDeletedFalse(Long recurrenceId, LocalDate recurrenceDate);
+    boolean existsByRecurrenceIdAndRecurrenceDate(Long recurrenceId, LocalDate recurrenceDate);
+    List<Transaction> findByRecurrenceIdAndRecurrenceDate(Long recurrenceId, LocalDate recurrenceDate);
+    List<Transaction> findByRecurrenceId(Long recurrenceId);
+    Optional<Transaction> findFirstByExternalId(String externalId);
+    Optional<Transaction> findFirstByExternalIdAndDeletedFalse(String externalId);
+
+    @Query("SELECT SUM(t.amount) FROM Transaction t WHERE t.type = com.example.finance.model.Transaction$TransactionType.INCOME AND t.deleted = false AND t.transferGroupId IS NULL")
     BigDecimal calculateTotalIncome();
-    
-    // Custom query to calculate total expenses
-    @Query("SELECT SUM(t.amount) FROM Transaction t WHERE t.type = com.example.finance.model.Transaction.TransactionType.EXPENSE")
+    @Query("SELECT SUM(t.amount) FROM Transaction t WHERE t.type = com.example.finance.model.Transaction$TransactionType.EXPENSE AND t.deleted = false AND t.transferGroupId IS NULL")
     BigDecimal calculateTotalExpenses();
-    
-    // Custom query to calculate balance (income - expenses)
-    @Query("SELECT SUM(CASE WHEN t.type = com.example.finance.model.Transaction.TransactionType.INCOME THEN t.amount ELSE -t.amount END) FROM Transaction t")
+    @Query("SELECT SUM(CASE WHEN t.type = com.example.finance.model.Transaction$TransactionType.INCOME THEN t.amount ELSE -t.amount END) FROM Transaction t WHERE t.deleted = false AND t.transferGroupId IS NULL")
     BigDecimal calculateBalance();
 }

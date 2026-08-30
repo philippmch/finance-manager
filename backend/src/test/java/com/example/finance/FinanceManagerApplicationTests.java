@@ -2,12 +2,12 @@ package com.example.finance;
 
 import com.example.finance.model.Transaction;
 import com.example.finance.repository.TransactionRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -87,6 +87,18 @@ class FinanceManagerApplicationTests {
                         .header("Access-Control-Request-Method", "GET"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    void allowsConfiguredLoopbackOriginForBrowserMutations() throws Exception {
+        mockMvc.perform(post("/api/transactions")
+                        .header("Origin", "http://localhost:4200")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transactionJson(
+                                "Local browser", "12.00", "2025-04-01T10:15:00",
+                                "Test", "EXPENSE", null)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:4200"));
     }
 
     @Test

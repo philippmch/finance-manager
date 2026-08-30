@@ -1,1 +1,13 @@
-/* Navbar styling centralized in src/styles.scss for reuse. */
+.app-nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 2rem; min-height: 4.5rem; padding: .75rem clamp(1rem, 3vw, 3rem); background: var(--surface-strong); border-bottom: 1px solid var(--line); }
+.brand { display: inline-flex; align-items: center; gap: .7rem; color: var(--ink); text-decoration: none; min-width: 13rem; }
+.brand-mark { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; color: white; background: var(--ink); border-radius: .6rem; font-weight: 800; }
+.brand-copy { display: grid; line-height: 1.1; } .brand-copy small { color: var(--ink-muted); font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; margin-top: .2rem; }
+.nav-body { display: flex; align-items: center; gap: 1.5rem; flex: 1; } .nav-context { display: none; }
+.navbar-nav { display: flex; align-items: center; gap: .25rem; list-style: none; margin: 0; padding: 0; }
+.nav-link { display: inline-flex; align-items: center; gap: .5rem; padding: .65rem .7rem; color: var(--ink-muted); text-decoration: none; border-radius: .55rem; font-size: .88rem; font-weight: 650; }
+.nav-link:hover, .nav-link.active { color: var(--ink); background: var(--surface-tint); } .nav-link.active { box-shadow: inset 0 -2px var(--accent); }
+.nav-mark { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--line-strong); border-radius: .4rem; font-size: .62rem; letter-spacing: .03em; }
+.nav-add { margin-left: auto; display: inline-flex; align-items: center; gap: .4rem; padding: .65rem .9rem; color: white; background: var(--accent-strong); border-radius: .55rem; text-decoration: none; font-weight: 700; font-size: .88rem; }
+.nav-add span { font-size: 1.2rem; line-height: .8; } .menu-toggle { display: none; }
+@media (max-width: 960px) { .app-nav { gap: 1rem; } .brand { min-width: auto; } .nav-link span:last-child { display: none; } .nav-body { gap: .5rem; } }
+@media (max-width: 720px) { .app-nav { flex-wrap: wrap; min-height: 4rem; } .menu-toggle { display: grid; margin-left: auto; padding: .55rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; cursor: pointer; } .menu-toggle span { display: block; width: 1.25rem; height: 2px; margin: 2px; background: var(--ink); } .nav-body { display: none; flex-basis: 100%; flex-direction: column; align-items: stretch; padding: .5rem 0 .25rem; } .nav-body--open { display: flex; } .nav-context { display: flex; align-items: center; gap: .45rem; color: var(--ink-muted); font-size: .8rem; padding: .25rem .5rem .5rem; } .context-dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--accent); } .navbar-nav { display: grid; grid-template-columns: repeat(2, 1fr); } .nav-link span:last-child { display: inline; } .nav-add { justify-content: center; margin: .35rem 0 0; } }

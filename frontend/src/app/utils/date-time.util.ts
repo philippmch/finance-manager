@@ -2,6 +2,7 @@ import { Transaction, TransactionType } from '../models/transaction.model';
 
 const LOCAL_DATE_TIME_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?$/;
+const LOCAL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type DateTimeLike = string | Date | null | undefined;
 
@@ -59,6 +60,10 @@ export function parseLocalDateTime(value: DateTimeLike): Date | null {
   }
 
   const trimmed = value.trim();
+  const dateMatch = LOCAL_DATE_PATTERN.exec(trimmed);
+  if (dateMatch) {
+    return localDateFromParts(Number(dateMatch[1]), Number(dateMatch[2]), Number(dateMatch[3]), 0, 0, 0, 0);
+  }
   const match = LOCAL_DATE_TIME_PATTERN.exec(trimmed);
   if (!match) {
     // This fallback is only for legacy values that include an explicit offset
@@ -82,6 +87,18 @@ export function parseLocalDateTime(value: DateTimeLike): Date | null {
 }
 
 export const localDateTimeToDate = parseLocalDateTime;
+
+/** Parse a backend LocalDate as a calendar date in the user's local zone. */
+export function parseLocalDate(value: DateTimeLike): Date | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : new Date(value.getTime());
+  }
+  if (!value) return null;
+  const trimmed = value.trim();
+  const match = LOCAL_DATE_PATTERN.exec(trimmed);
+  if (match) return localDateFromParts(Number(match[1]), Number(match[2]), Number(match[3]), 0, 0, 0, 0);
+  return parseLocalDateTime(trimmed);
+}
 
 /** Format a Date using the user's local calendar and clock components. */
 export function formatLocalDateTime(value: Date): string {

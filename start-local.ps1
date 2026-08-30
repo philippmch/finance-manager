@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$PreflightOnly
 )
 
 # Starts the local-only backend and frontend, and tears down the backend when
@@ -14,6 +15,11 @@ $script:BackendProcessId = $null
 $script:BackendStartMarker = $null
 $script:NodePath = $null
 $script:NpmCliPath = $null
+$script:BackendSchemaHash = $null
+$script:BackendReady = $false
+$script:BackendShutdownToken = $null
+$script:BackendShutdownAckPath = $null
+$script:BackendStoppedGracefully = $false
 
 $projectRoot = (Resolve-Path -LiteralPath $PSScriptRoot).Path
 $backendDirectory = Join-Path $projectRoot 'backend'
@@ -23,13 +29,16 @@ $gradleWrapper = Join-Path $backendDirectory 'gradlew.bat'
 $packageLock = Join-Path $frontendDirectory 'package-lock.json'
 $nodeModulesDirectory = Join-Path $frontendDirectory 'node_modules'
 $frontendLockHashFile = Join-Path $localDirectory 'frontend-package-lock.sha256'
+$backendSchemaHashFile = Join-Path $localDirectory 'backend-schema.sha256'
 $backendStdoutLog = Join-Path $localDirectory 'backend.stdout.log'
 $backendStderrLog = Join-Path $localDirectory 'backend.stderr.log'
+$migrationDirectory = Join-Path $backendDirectory 'src\main\resources\db\migration'
+$backupDirectory = Join-Path $projectRoot 'backups'
 
 $backendPort = 8080
 $frontendPort = 4200
 $backendUrl = "http://127.0.0.1:$backendPort"
-$apiUrl = "$backendUrl/api/transactions"
+$apiUrl = "$backendUrl/api/transactions/query?page=0&size=1"
 $frontendUrl = "http://127.0.0.1:$frontendPort"
 
 function Resolve-ApplicationPath {
@@ -60,10 +69,20 @@ function Invoke-VersionCommand {
         [string[]]$Arguments
     )
 
-    $output = & $Path @Arguments 2>&1 |
-        ForEach-Object { $_.ToString() } |
-        Out-String
-    $exitCode = $LASTEXITCODE
+    # Windows PowerShell 5.1 wraps redirected native stderr as an ErrorRecord.
+    # Java intentionally writes `-version` to stderr, so a script-wide Stop
+    # preference would otherwise abort even though Java exits successfully.
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = & $Path @Arguments 2>&1 |
+            ForEach-Object { $_.ToString() } |
+            Out-String
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
     if ($exitCode -ne 0) {
         throw "The command '$Path $($Arguments -join ' ')' failed with exit code $exitCode."
     }
@@ -242,8 +261,16 @@ function Test-FrontendDependenciesNeeded {
 
     Push-Location -LiteralPath $frontendDirectory
     try {
-        & $script:NodePath $script:NpmCliPath ls --all --silent *> $null
-        return $LASTEXITCODE -ne 0
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $script:NodePath $script:NpmCliPath ls --all --silent *> $null
+            $dependencyExitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        return $dependencyExitCode -ne 0
     }
     finally {
         Pop-Location
@@ -267,6 +294,315 @@ function Install-FrontendDependencies {
     finally {
         Pop-Location
     }
+}
+
+function Get-BackendSchemaHash {
+    param(
+        [string]$MigrationPath = $migrationDirectory
+    )
+
+    if (-not (Test-Path -LiteralPath $MigrationPath -PathType Container)) {
+        throw "The backend migration directory is missing at '$MigrationPath'."
+    }
+
+    $migrationRoot = [System.IO.Path]::GetFullPath($MigrationPath).TrimEnd(
+        [System.IO.Path]::DirectorySeparatorChar,
+        [System.IO.Path]::AltDirectorySeparatorChar)
+    $migrationPrefix = $migrationRoot + [System.IO.Path]::DirectorySeparatorChar
+    $migrationFiles = @(Get-ChildItem -LiteralPath $migrationRoot -File -Recurse |
+        ForEach-Object {
+            $relativePath = $_.FullName.Substring($migrationPrefix.Length).Replace('\', '/')
+            [pscustomobject]@{
+                File = $_
+                RelativePath = $relativePath
+            }
+        } |
+        Sort-Object -Property RelativePath)
+    if ($migrationFiles.Count -eq 0) {
+        throw "No backend database migrations were found in '$MigrationPath'."
+    }
+
+    $manifest = ($migrationFiles | ForEach-Object {
+        $fileHash = (Get-FileHash -LiteralPath $_.File.FullName -Algorithm SHA256).Hash
+        "$($_.RelativePath):$fileHash"
+    }) -join "`n"
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($manifest)
+        return ([System.BitConverter]::ToString($sha256.ComputeHash($bytes))).Replace('-', '')
+    }
+    finally {
+        $sha256.Dispose()
+    }
+}
+
+function Get-DatabaseIdentity {
+    param(
+        [string]$DatabaseDirectory = $backendDirectory
+    )
+
+    $databasePath = Join-Path $DatabaseDirectory 'finance_manager.mv.db'
+    if (-not (Test-Path -LiteralPath $databasePath -PathType Leaf)) {
+        return $null
+    }
+
+    $stream = $null
+    $hasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        try {
+            # The identity is the exact content of a closed ledger, rather than
+            # preservable file metadata such as timestamps. Requiring an
+            # exclusive handle also prevents publishing a marker for a live or
+            # partially written H2 store.
+            $stream = [System.IO.File]::Open(
+                $databasePath,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                [System.IO.FileShare]::None
+            )
+        }
+        catch {
+            throw "Could not fingerprint '$databasePath' with exclusive access. Close every process using the database before startup. $($_.Exception.Message)"
+        }
+
+        return ([System.BitConverter]::ToString($hasher.ComputeHash($stream))).Replace('-', '')
+    }
+    finally {
+        if ($null -ne $stream) {
+            $stream.Dispose()
+        }
+        $hasher.Dispose()
+    }
+}
+
+function Get-BackendSchemaMarker {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SchemaHash,
+
+        [string]$DatabaseDirectory = $backendDirectory
+    )
+
+    $databaseIdentity = Get-DatabaseIdentity -DatabaseDirectory $DatabaseDirectory
+    if ([string]::IsNullOrWhiteSpace($databaseIdentity)) {
+        return $null
+    }
+
+    return "$SchemaHash|$databaseIdentity"
+}
+
+function New-BackendShutdownToken {
+    $bytes = New-Object byte[] 32
+    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $generator.GetBytes($bytes)
+    }
+    finally {
+        $generator.Dispose()
+    }
+
+    return [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
+
+function Test-BackendShutdownAcknowledgement {
+    param(
+        [string]$AcknowledgementPath = $script:BackendShutdownAckPath,
+        [string]$ExpectedToken = $script:BackendShutdownToken
+    )
+
+    if ([string]::IsNullOrWhiteSpace($AcknowledgementPath) -or
+        [string]::IsNullOrWhiteSpace($ExpectedToken) -or
+        -not (Test-Path -LiteralPath $AcknowledgementPath -PathType Leaf)) {
+        return $false
+    }
+
+    try {
+        return (Get-Content -LiteralPath $AcknowledgementPath -Raw -ErrorAction Stop) -ceq $ExpectedToken
+    }
+    catch {
+        return $false
+    }
+}
+
+function Remove-BackendShutdownAcknowledgement {
+    param(
+        [string]$AcknowledgementPath = $script:BackendShutdownAckPath,
+        [string]$AllowedDirectory = $localDirectory
+    )
+
+    if ([string]::IsNullOrWhiteSpace($AcknowledgementPath)) {
+        return
+    }
+
+    $allowedRoot = [System.IO.Path]::GetFullPath($AllowedDirectory).TrimEnd(
+        [System.IO.Path]::DirectorySeparatorChar,
+        [System.IO.Path]::AltDirectorySeparatorChar)
+    $candidate = [System.IO.Path]::GetFullPath($AcknowledgementPath)
+    $expectedPrefix = $allowedRoot + [System.IO.Path]::DirectorySeparatorChar
+    if ($candidate.StartsWith($expectedPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and
+        (Split-Path -Leaf $candidate) -like 'backend-shutdown-*.ack' -and
+        (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+        Remove-Item -LiteralPath $candidate -Force
+    }
+}
+
+function Backup-DatabaseBeforeSchemaChange {
+    param(
+        [string]$DatabaseDirectory = $backendDirectory,
+        [string]$DestinationRoot = $backupDirectory,
+        [string]$SchemaHashPath = $backendSchemaHashFile,
+        [string]$MigrationPath = $migrationDirectory
+    )
+
+    $script:BackendSchemaHash = Get-BackendSchemaHash -MigrationPath $MigrationPath
+
+    $databasePath = Join-Path $DatabaseDirectory 'finance_manager.mv.db'
+    if (-not (Test-Path -LiteralPath $databasePath -PathType Leaf)) {
+        return
+    }
+
+    $runtimeFiles = @()
+    foreach ($pattern in @('finance_manager*.lock.db', 'finance_manager*.temp.db', 'finance_manager*.newFile', 'finance_manager*.tempFile')) {
+        $runtimeFiles += @(Get-ChildItem -LiteralPath $DatabaseDirectory -Filter $pattern -File -ErrorAction SilentlyContinue)
+    }
+    if ($runtimeFiles.Count -gt 0) {
+        $runtimeNames = ($runtimeFiles | Select-Object -ExpandProperty Name -Unique) -join ', '
+        throw "The local database appears to be open or was not shut down cleanly ($runtimeNames). Close every Finance Manager/H2 process before migration. If no process is running, preserve the database and investigate the stale runtime file before retrying."
+    }
+
+    $currentSchemaMarker = Get-BackendSchemaMarker `
+        -SchemaHash $script:BackendSchemaHash `
+        -DatabaseDirectory $DatabaseDirectory
+
+    if (Test-Path -LiteralPath $SchemaHashPath -PathType Leaf) {
+        $installedSchemaMarker = (Get-Content -LiteralPath $SchemaHashPath -Raw).Trim()
+        if ($installedSchemaMarker -eq $currentSchemaMarker) {
+            return
+        }
+    }
+
+    $destinationRootPath = [System.IO.Path]::GetFullPath($DestinationRoot)
+    New-Item -ItemType Directory -Path $destinationRootPath -Force | Out-Null
+    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    $schemaBackup = Join-Path $destinationRootPath "auto-before-schema-$timestamp"
+    $partialBackup = Join-Path $destinationRootPath (".auto-before-schema-$timestamp-" + [guid]::NewGuid().ToString('N') + '.partial')
+    $destination = Join-Path $partialBackup 'finance_manager.mv.db'
+    $sourceStream = $null
+    $destinationStream = $null
+    $completed = $false
+
+    New-Item -ItemType Directory -Path $partialBackup | Out-Null
+    try {
+        try {
+            # Refuse a live H2 store and keep exclusive ownership of the source
+            # handle for the complete copy-and-hash operation.
+            $sourceStream = [System.IO.File]::Open(
+                $databasePath,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                [System.IO.FileShare]::None
+            )
+        }
+        catch {
+            throw "Could not acquire exclusive access to '$databasePath'. Close every process using the database before a schema migration. $($_.Exception.Message)"
+        }
+
+        $destinationStream = [System.IO.File]::Open(
+            $destination,
+            [System.IO.FileMode]::CreateNew,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None
+        )
+        $sourceStream.CopyTo($destinationStream)
+        $destinationStream.Flush($true)
+
+        $sourceHasher = [System.Security.Cryptography.SHA256]::Create()
+        $backupHasher = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $sourceStream.Position = 0
+            $destinationStream.Position = 0
+            $sourceHash = ([System.BitConverter]::ToString($sourceHasher.ComputeHash($sourceStream))).Replace('-', '')
+            $backupHash = ([System.BitConverter]::ToString($backupHasher.ComputeHash($destinationStream))).Replace('-', '')
+        }
+        finally {
+            $sourceHasher.Dispose()
+            $backupHasher.Dispose()
+        }
+
+        if ($sourceHash -ne $backupHash) {
+            throw "The automatic database backup failed checksum verification. The backend was not started."
+        }
+
+        $destinationStream.Dispose()
+        $destinationStream = $null
+        $sourceStream.Dispose()
+        $sourceStream = $null
+
+        Set-Content -LiteralPath (Join-Path $partialBackup 'SHA256SUMS.txt') `
+            -Value "$sourceHash  finance_manager.mv.db" -Encoding ASCII
+        Move-Item -LiteralPath $partialBackup -Destination $schemaBackup
+        $completed = $true
+    }
+    finally {
+        if ($null -ne $destinationStream) {
+            $destinationStream.Dispose()
+        }
+        if ($null -ne $sourceStream) {
+            $sourceStream.Dispose()
+        }
+        if (-not $completed -and (Test-Path -LiteralPath $partialBackup -PathType Container)) {
+            $expectedPrefix = $destinationRootPath.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+            $partialFullPath = [System.IO.Path]::GetFullPath($partialBackup)
+            if ($partialFullPath.StartsWith($expectedPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                Remove-Item -LiteralPath $partialFullPath -Recurse -Force
+            }
+        }
+    }
+
+    Write-Host "Existing database backed up before migration: $schemaBackup"
+}
+
+function Save-BackendSchemaHash {
+    param(
+        [string]$DatabaseDirectory = $backendDirectory,
+        [string]$SchemaHashPath = $backendSchemaHashFile
+    )
+
+    if ([string]::IsNullOrWhiteSpace($script:BackendSchemaHash)) {
+        return
+    }
+
+    $schemaHashDirectory = Split-Path -Parent $SchemaHashPath
+    if (-not [string]::IsNullOrWhiteSpace($schemaHashDirectory)) {
+        New-Item -ItemType Directory -Path $schemaHashDirectory -Force | Out-Null
+    }
+    $schemaMarker = Get-BackendSchemaMarker `
+        -SchemaHash $script:BackendSchemaHash `
+        -DatabaseDirectory $DatabaseDirectory
+    if ([string]::IsNullOrWhiteSpace($schemaMarker)) {
+        throw "The backend became ready without creating '$DatabaseDirectory\finance_manager.mv.db'; the migration marker was not saved."
+    }
+
+    Set-Content -LiteralPath $SchemaHashPath -Value $schemaMarker -Encoding ASCII
+}
+
+function Complete-BackendSchemaMarker {
+    param(
+        [bool]$BackendReady = $script:BackendReady,
+        [bool]$BackendStoppedGracefully = $script:BackendStoppedGracefully,
+        [string]$DatabaseDirectory = $backendDirectory,
+        [string]$SchemaHashPath = $backendSchemaHashFile
+    )
+
+    if (-not $BackendReady -or -not $BackendStoppedGracefully) {
+        return $false
+    }
+
+    Save-BackendSchemaHash `
+        -DatabaseDirectory $DatabaseDirectory `
+        -SchemaHashPath $SchemaHashPath
+    return $true
 }
 
 function Get-BackendLogTail {
@@ -302,14 +638,43 @@ function Start-Backend {
     # child-only environment values enforce the launcher's local safety
     # boundary even if application.properties is changed later.
     $wrapperCommand = 'set SERVER_ADDRESS=127.0.0.1&&set SERVER_PORT=8080&&gradlew.bat --no-daemon bootRun'
-    $script:BackendProcess = Start-Process -FilePath $env:ComSpec `
-        -ArgumentList @('/d', '/c', $wrapperCommand) `
-        -WorkingDirectory $backendDirectory `
-        -WindowStyle Hidden `
-        -RedirectStandardOutput $backendStdoutLog `
-        -RedirectStandardError $backendStderrLog `
-        -PassThru `
-        -ErrorAction Stop
+    $script:BackendShutdownToken = New-BackendShutdownToken
+    $script:BackendShutdownAckPath = Join-Path $localDirectory ("backend-shutdown-" + [guid]::NewGuid().ToString('N') + '.ack')
+    $shutdownEnvironmentName = 'FINANCE_LAUNCHER_SHUTDOWN_TOKEN'
+    $shutdownAckEnvironmentName = 'FINANCE_LAUNCHER_SHUTDOWN_ACK_FILE'
+    $previousShutdownToken = [Environment]::GetEnvironmentVariable($shutdownEnvironmentName, 'Process')
+    $previousShutdownAckPath = [Environment]::GetEnvironmentVariable($shutdownAckEnvironmentName, 'Process')
+    try {
+        # Start-Process inherits the process environment. Restore the parent
+        # value immediately so the one-time token exists only in the child
+        # process tree and never appears in the command line or logs.
+        [Environment]::SetEnvironmentVariable(
+            $shutdownEnvironmentName,
+            $script:BackendShutdownToken,
+            'Process')
+        [Environment]::SetEnvironmentVariable(
+            $shutdownAckEnvironmentName,
+            $script:BackendShutdownAckPath,
+            'Process')
+        $script:BackendProcess = Start-Process -FilePath $env:ComSpec `
+            -ArgumentList @('/d', '/c', $wrapperCommand) `
+            -WorkingDirectory $backendDirectory `
+            -WindowStyle Hidden `
+            -RedirectStandardOutput $backendStdoutLog `
+            -RedirectStandardError $backendStderrLog `
+            -PassThru `
+            -ErrorAction Stop
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable(
+            $shutdownEnvironmentName,
+            $previousShutdownToken,
+            'Process')
+        [Environment]::SetEnvironmentVariable(
+            $shutdownAckEnvironmentName,
+            $previousShutdownAckPath,
+            'Process')
+    }
     $script:BackendProcessId = $script:BackendProcess.Id
     try {
         $script:BackendStartMarker = $script:BackendProcess.StartTime.ToFileTimeUtc()
@@ -358,31 +723,102 @@ function Wait-ForBackend {
     throw "The backend did not respond at $apiUrl within $TimeoutSeconds seconds. Review the logs below.`n$(Get-BackendLogTail)"
 }
 
-function Stop-Backend {
-    if ($null -eq $script:BackendProcess -or $null -eq $script:BackendProcessId) {
-        return
+function Get-VerifiedProcessByIdentity {
+    param(
+        [Parameter(Mandatory = $true)]
+        [int]$TargetProcessId,
+
+        [object]$ExpectedStartMarker,
+
+        [switch]$Quiet
+    )
+
+    if ($null -eq $ExpectedStartMarker) {
+        if (-not $Quiet) {
+            Write-Warning "The start time for PID $TargetProcessId was not recorded; leaving that process untouched."
+        }
+        return $null
     }
 
-    $runningProcess = Get-Process -Id $script:BackendProcessId -ErrorAction SilentlyContinue
-    if ($null -eq $runningProcess) {
-        return
+    $candidate = Get-Process -Id $TargetProcessId -ErrorAction SilentlyContinue
+    if ($null -eq $candidate) {
+        return $null
     }
 
-    if ($null -ne $script:BackendStartMarker) {
-        try {
-            $runningMarker = $runningProcess.StartTime.ToFileTimeUtc()
-            if ($runningMarker -ne $script:BackendStartMarker) {
-                Write-Warning "The original backend PID $script:BackendProcessId has been reused; leaving the current process untouched."
-                return
+    try {
+        if ($candidate.StartTime.ToFileTimeUtc() -ne [long]$ExpectedStartMarker) {
+            if (-not $Quiet) {
+                Write-Warning "The original backend PID $TargetProcessId has been reused; leaving the current process untouched."
             }
+            return $null
+        }
+    }
+    catch {
+        if (-not $Quiet) {
+            Write-Warning "Could not verify the backend process start time; leaving PID $TargetProcessId untouched."
+        }
+        return $null
+    }
+
+    return $candidate
+}
+
+function Get-VerifiedBackendProcess {
+    param([switch]$Quiet)
+
+    if ($null -eq $script:BackendProcess -or $null -eq $script:BackendProcessId) {
+        return $null
+    }
+
+    return Get-VerifiedProcessByIdentity `
+        -TargetProcessId $script:BackendProcessId `
+        -ExpectedStartMarker $script:BackendStartMarker `
+        -Quiet:$Quiet
+}
+
+function Stop-Backend {
+    $runningProcess = Get-VerifiedBackendProcess
+    if ($null -eq $runningProcess) {
+        Remove-BackendShutdownAcknowledgement
+        return $false
+    }
+
+    if ($script:BackendReady -and -not [string]::IsNullOrWhiteSpace($script:BackendShutdownToken)) {
+        try {
+            Write-Host "Stopping the backend gracefully (PID $script:BackendProcessId)..."
+            $shutdownResponse = Invoke-WebRequest `
+                -Method Post `
+                -Uri "$backendUrl/api/launcher/shutdown" `
+                -Headers @{ 'X-Finance-Launcher-Token' = $script:BackendShutdownToken } `
+                -UseBasicParsing `
+                -TimeoutSec 5
+            if ($shutdownResponse.StatusCode -eq 202 -and $script:BackendProcess.WaitForExit(20000)) {
+                $script:BackendProcess.Refresh()
+                # Ctrl+C can make a Windows wrapper's exit code unreliable.
+                # Trust only the one-time token acknowledgement written after
+                # Spring context.close() (including JPA/H2 cleanup) returns.
+                if ($script:BackendProcess.HasExited -and (Test-BackendShutdownAcknowledgement)) {
+                    Remove-BackendShutdownAcknowledgement
+                    return $true
+                }
+            }
+            Write-Warning 'The backend did not confirm a clean shutdown in time; using forced cleanup and leaving the schema marker pending.'
         }
         catch {
-            Write-Warning "Could not verify the backend process start time; leaving PID $script:BackendProcessId untouched."
-            return
+            Write-Warning "Graceful backend shutdown failed; using forced cleanup and leaving the schema marker pending. $($_.Exception.Message)"
         }
     }
 
-    Write-Host "Stopping the backend process tree (PID $script:BackendProcessId)..."
+    # The graceful request and wait above can take up to 25 seconds. Resolve
+    # and compare the process start time again immediately before taskkill so
+    # a wrapper that exited—and whose PID was reused—cannot target a stranger.
+    $runningProcess = Get-VerifiedBackendProcess
+    if ($null -eq $runningProcess) {
+        Remove-BackendShutdownAcknowledgement
+        return $false
+    }
+
+    Write-Host "Forcing the backend process tree to stop (PID $script:BackendProcessId)..."
     $taskKillPath = Resolve-ApplicationPath 'taskkill.exe'
     if ($null -ne $taskKillPath) {
         & $taskKillPath /PID ([string]$script:BackendProcessId) /T /F *> $null
@@ -395,15 +831,26 @@ function Stop-Backend {
         # The process may already have exited after taskkill.
     }
 
-    $remainingProcess = Get-Process -Id $script:BackendProcessId -ErrorAction SilentlyContinue
+    # Revalidate once more after taskkill's wait before using the PID in a
+    # fallback Stop-Process call. A missing or reused PID is never killed.
+    $remainingProcess = Get-VerifiedBackendProcess
     if ($null -ne $remainingProcess) {
         try {
-            Stop-Process -Id $script:BackendProcessId -Force -ErrorAction Stop
+            Stop-Process -InputObject $remainingProcess -Force -ErrorAction Stop
         }
         catch {
             # Do not broaden cleanup beyond the process ID started above.
         }
     }
+
+    Remove-BackendShutdownAcknowledgement
+    return $false
+}
+
+# Dot-sourcing is reserved for the isolated launcher tests. Normal invocation
+# continues into the application startup path below.
+if ($MyInvocation.InvocationName -eq '.') {
+    return
 }
 
 $scriptExitCode = 0
@@ -413,38 +860,46 @@ try {
         throw "Run this launcher from a complete finance-manager checkout containing backend and frontend folders."
     }
 
-    Assert-JavaToolchain
-    Assert-NodeToolchain
-    Assert-PortAvailable -Port $backendPort -ServiceName 'The backend'
-    Assert-PortAvailable -Port $frontendPort -ServiceName 'The frontend'
-
-    if (Test-FrontendDependenciesNeeded) {
-        Install-FrontendDependencies
+    if ($PreflightOnly) {
+        Backup-DatabaseBeforeSchemaChange
+        Write-Host 'Schema preflight completed. No application process was started and the migration marker remains pending.'
     }
     else {
-        Write-Host 'Frontend dependencies are already installed and match package-lock.json.'
-    }
+        Assert-JavaToolchain
+        Assert-NodeToolchain
+        Assert-PortAvailable -Port $backendPort -ServiceName 'The backend'
+        Assert-PortAvailable -Port $frontendPort -ServiceName 'The frontend'
 
-    Start-Backend
-    Wait-ForBackend
+        if (Test-FrontendDependenciesNeeded) {
+            Install-FrontendDependencies
+        }
+        else {
+            Write-Host 'Frontend dependencies are already installed and match package-lock.json.'
+        }
 
-    $frontendArguments = @('start', '--', '--host', '127.0.0.1', '--port', ([string]$frontendPort))
-    if (-not $NoBrowser) {
-        $frontendArguments += '--open'
-    }
+        Backup-DatabaseBeforeSchemaChange
+        Start-Backend
+        Wait-ForBackend
+        $script:BackendReady = $true
 
-    Write-Host "Starting the frontend at $frontendUrl. Keep this window open; Ctrl+C stops the app."
-    Push-Location -LiteralPath $frontendDirectory
-    try {
-        & $script:NodePath $script:NpmCliPath @frontendArguments
-        $frontendExitCode = $LASTEXITCODE
-    }
-    finally {
-        Pop-Location
-    }
+        $frontendArguments = @('start', '--', '--host', '127.0.0.1', '--port', ([string]$frontendPort))
+        if (-not $NoBrowser) {
+            $frontendArguments += '--open'
+        }
 
-    if ($frontendExitCode -ne 0) {
-        throw "The frontend stopped with exit code $frontendExitCode."
+        Write-Host "Starting the frontend at $frontendUrl. Keep this window open; Ctrl+C stops the app."
+        Push-Location -LiteralPath $frontendDirectory
+        try {
+            & $script:NodePath $script:NpmCliPath @frontendArguments
+            $frontendExitCode = $LASTEXITCODE
+        }
+        finally {
+            Pop-Location
+        }
+
+        if ($frontendExitCode -ne 0) {
+            throw "The frontend stopped with exit code $frontendExitCode."
+        }
     }
 }
 catch {
@@ -452,7 +907,19 @@ catch {
     Write-Host "`nFinance Manager could not start: $($_.Exception.Message)" -ForegroundColor Red
 }
 finally {
-    Stop-Backend
+    $script:BackendStoppedGracefully = Stop-Backend
+    if ($script:BackendReady -and $script:BackendStoppedGracefully) {
+        try {
+            # Save the content-aware marker only after H2 is closed. If the
+            # launcher is terminated before this point, the next startup takes
+            # another safe pre-migration backup instead of trusting stale state.
+            Complete-BackendSchemaMarker | Out-Null
+        }
+        catch {
+            $scriptExitCode = 1
+            Write-Host "`nFinance Manager stopped, but its schema marker could not be saved: $($_.Exception.Message)" -ForegroundColor Red
+        }
+    }
 }
 
 if ($scriptExitCode -ne 0) {

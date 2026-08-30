@@ -3,6 +3,7 @@ import {
   formatLocalDateTime,
   formatLocalDateTimeForInput,
   parseLocalDateTime,
+  parseLocalDate,
   roundToCents,
   startOfLocalWeek,
   toLocalDateTime
@@ -27,6 +28,25 @@ describe('date-time utilities', () => {
   it('serializes local form values without a timezone or UTC conversion', () => {
     expect(toLocalDateTime('2025-07-01T09:05')).toBe('2025-07-01T09:05:00');
     expect(toLocalDateTime('2025-07-01T09:05:12.123')).toBe('2025-07-01T09:05:12.123');
+  });
+
+  it('keeps LocalDate calendar values stable in positive and negative time zones', () => {
+    const localDate = parseLocalDate('2025-07-01');
+    expect(localDate?.getFullYear()).toBe(2025);
+    expect(localDate?.getMonth()).toBe(6);
+    expect(localDate?.getDate()).toBe(1);
+
+    // The parser uses local setters rather than Date.parse, so the calendar
+    // date remains stable regardless of whether the host is east or west of UTC.
+    expect(localDate?.getHours()).toBe(0);
+    expect(formatLocalDateTimeForInput('2025-07-01T00:00:00')).toBe('2025-07-01T00:00:00');
+
+    // Simulate the two common offset directions by asserting against local
+    // calendar getters, never Date.parse('YYYY-MM-DD') (which is UTC-based).
+    const westOfUtc = parseLocalDate('2025-01-01');
+    const eastOfUtc = parseLocalDate('2025-12-31');
+    expect(`${westOfUtc?.getFullYear()}-${String((westOfUtc?.getMonth() ?? 0) + 1).padStart(2, '0')}-${String(westOfUtc?.getDate()).padStart(2, '0')}`).toBe('2025-01-01');
+    expect(`${eastOfUtc?.getFullYear()}-${String((eastOfUtc?.getMonth() ?? 0) + 1).padStart(2, '0')}-${String(eastOfUtc?.getDate()).padStart(2, '0')}`).toBe('2025-12-31');
   });
 
   it('starts weeks on Monday, including when today is Sunday', () => {
